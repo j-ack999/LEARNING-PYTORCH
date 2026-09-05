@@ -50,10 +50,10 @@ device = torch.accelerator.current_accelerator().type if torch.accelerator.is_av
 print(f"Using {device} device") # checking to see if there is a better option than using a CPU since GPUs are better suited for this
 # ... sort of thing 
 
-class NeuralNetwork(nn.Module):
+class NeuralNetwork(nn.Module): # the class is a subclass of nn.Module - gives a lot of built in stuff to use 
     def __init__(self):
         super().__init__()
-        self.flatten = nn.Flatten()
+        self.flatten = nn.Flatten() # -> take the input of shape (N, C, H, W) and collapse everything to (N, 784)
         self.linear_relu_stack = nn.Sequential(
             nn.Linear(28*28, 512),
             nn.ReLU(),
@@ -69,3 +69,82 @@ class NeuralNetwork(nn.Module):
 
 model = NeuralNetwork().to(device)
 print(model)
+
+# theory: 
+# a logit is not a probability yet, a logit can be negative and they do not sum to any helpful value like 1. All logits will tell you
+# is what is currently favoured, for example if 3 had a logit value of 4.0 (in the MNIST context), then this is the most favoured number
+# 
+# to get a probability from this we would need to apply something like the softmax which would convert this to a probability 
+# 
+# why didnt I use a softmax in the MNIST project?? 
+#  -> we used mean square error which is a loss function. It measures how wrong a prediction is against the ground truth, the associated
+# label, in the context of my MNIST project
+# 
+# Softmax transforms logits to probabilities, it is simply a function that normalises the logit -> probability  
+
+# optimisation of the model parameters 
+
+# ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ #
+# ~~~~~~~~~~ Optimisation of the Model Parameters ~~~~~~~~~~ #
+# ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ ~~~~~~~~~~ ~ 
+
+
+# use cross entropy loss to transform the probabilities into a weight correction
+
+loss_fn = nn.CrossEntropyLoss()
+optimiser = torch.optim.SGD(model.parameters(), lr=1e-3) # -> optimiser = an object that updates parameters using their gradients
+
+# Remember, in one training loop: 
+# the model makes predictions on the dataset -> it backpropagates the prediction error -> it updates the models parameters 
+
+def train(dataloader, model, loss_fn, optimiser): # take in the data, the model, how to measure the error and how to apply updates 
+    size = len(dataloader.dataset) # the total number of samples in the dataset, NOT the batch size (yet)
+    model.train()
+
+    for batch, (X,y) in enumerate(dataloader):
+        X,y = X.to(device), y.to(device)
+
+        # compute the prediction error 
+        pred = model(X) # the output of pred will be a (64, 10) -> 10 scores per image for 64 images in the batch
+        loss = loss_fn(pred, y)
+
+        # backpropagation
+        loss.backward()
+        optimiser.step()
+        optimiser.zero_grad()
+
+        if batch % 100 == 0: # every 100th batch - print an update 
+            loss, current = loss.item(), (batch + 1) * len(X) # batch index + 1 multiplied by the batch size gives the amount of images processed
+            print(f"loss: {loss:>7f} [{current:>5d}/{size:>5d}]")
+
+# check the models performance against the test data as well, and not purely the training data: 
+
+def test(dataloader, model, loss_fn):
+    size = len(dataloader.dataset)
+    num_batches = len(dataloader)
+    model.eval()
+
+    test_loss, correct = 0, 0
+    with torch.no_grad():
+        for X, y in dataloader:
+            X, y = X.to(device), y.to(device)
+            pred = model(X)
+            test_loss += loss_fn(pred, y).item() # ? 
+            correct += (pred.argmax(1) == y).type(torch.float).sum().item() # ? 
+    test_loss /= num_batches
+    correct /= size
+# print the models test loss and accuracy during each epoch
+    print(f"Test Error: \n Accuracy: {(100*correct):>0.1f}%, Avg loss: {test_loss:>9f} \n")
+
+
+# why do we not have an optimiser.xyz() for the test function? 
+# -> 
+
+
+
+epochs = 5
+for t in range(epochs):
+    print(f"Epoch {t+1}\n-------------------------------")
+    train(train_dataloader, model, loss_fn, optimiser)
+    test(test_dataloader, model, loss_fn)
+print("Done!")
