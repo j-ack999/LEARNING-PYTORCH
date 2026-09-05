@@ -7,6 +7,8 @@ from torchvision.transforms import v2 # tools for preprocessing the images. save
 
 import os
 
+import matplotlib.pyplot as plt
+
 
 # Download training data from open datasets.
 training_data = datasets.FashionMNIST(
@@ -106,7 +108,7 @@ def train(dataloader, model, loss_fn, optimiser): # take in the data, the model,
 
         # compute the prediction error 
         pred = model(X) # the output of pred will be a (64, 10) -> 10 scores per image for 64 images in the batch
-        loss = loss_fn(pred, y)
+        loss = loss_fn(pred, y) # apply cross entropy loss to the predidtion and label
 
         # backpropagation
         loss.backward()
@@ -116,6 +118,9 @@ def train(dataloader, model, loss_fn, optimiser): # take in the data, the model,
         if batch % 100 == 0: # every 100th batch - print an update 
             loss, current = loss.item(), (batch + 1) * len(X) # batch index + 1 multiplied by the batch size gives the amount of images processed
             print(f"loss: {loss:>7f} [{current:>5d}/{size:>5d}]")
+
+            # note that .item() is a PyTorch built-in that returns the value of a tensor as a standard number. it only 
+            # works for tensors that contain one element 
 
 # check the models performance against the test data as well, and not purely the training data: 
 
@@ -135,16 +140,79 @@ def test(dataloader, model, loss_fn):
     correct /= size
 # print the models test loss and accuracy during each epoch
     print(f"Test Error: \n Accuracy: {(100*correct):>0.1f}%, Avg loss: {test_loss:>9f} \n")
+    return test_loss, correct 
+
 
 
 # why do we not have an optimiser.xyz() for the test function? 
-# -> 
+# -> this would defeat the purpose entirely. we update the weights only on the training data so that the model can prepare for the 
+# -> test case. if we applied an optimiser function here we would be letting the model learn the exact data we are using to judge it.
+# -> the end result would be a dishonest and inflated accuracy number which is not reflective of the network 
 
 
+store_test_loss = []
+store_test_accuracy = []
 
 epochs = 5
 for t in range(epochs):
     print(f"Epoch {t+1}\n-------------------------------")
     train(train_dataloader, model, loss_fn, optimiser)
-    test(test_dataloader, model, loss_fn)
+    test_loss, test_acc = test(test_dataloader, model, loss_fn)
+    
+    store_test_loss.append(test_loss)
+    store_test_accuracy.append(test_acc)
+
 print("Done!")
+
+# saving models: 
+
+torch.save(model.state_dict(), "model.pth")
+print("Saved PyTorch Model State to model.pth")
+
+# loading models -> re creates the model structure and loads the state dictionary we saved into it 
+
+model = NeuralNetwork().to(device)
+model.load_state_dict(torch.load("model.pth", weights_only=True))
+
+# make class predictions: 
+
+classes = [ 
+    "T-shirt/top",
+    "Trouser",
+    "Pullover",
+    "Dress",
+    "Coat",
+    "Sandal",
+    "Shirt",
+    "Sneaker",
+    "Bag",
+    "Ankle boot",    
+]
+
+model.eval()
+x,y = test_data[0][0], test_data[0][1]
+with torch.no_grad():
+    x = x.to(device)
+    pred = model(x)
+    predicted, actual = classes[pred[0].argmax(0)], classes[y]
+    print(f'Predicted: "{predicted}", Actual: {actual}"')
+
+
+# plot data 
+
+epoch_range = range(1, epochs + 1)
+fig, axes = plt.subplots(1, 2, figsize=(10, 4)) # the way this works is just like matlab 
+
+axes[0].plot(epoch_range, store_test_loss)
+axes[0].set_title("Test Loss")
+axes[0].set_xlabel("Epoch Number")
+axes[0].set_ylabel("Loss")
+
+axes[1].plot(epoch_range, store_test_accuracy)
+axes[1].set_title("Test Accuracy")
+axes[1].set_xlabel("Epoch Number")
+axes[1].set_ylabel("Accuracy")
+
+plt.show()
+
+# interestingly the 
